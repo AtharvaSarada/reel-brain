@@ -106,7 +106,11 @@ def category(r):
 
 
 # ---------------------------------------------------------------- knowledge graph (from the brain itself)
-BRAIN_DEFAULT = Path.home() / "Library/CloudStorage/GoogleDrive-ACCOUNT/My Drive/studio final/brain"
+# Found at run time so no account name is written into this public file. Override with --brain=<path>.
+BRAIN_DEFAULT = next(
+    (p for p in sorted((Path.home() / "Library/CloudStorage").glob("GoogleDrive-*/My Drive/studio final/_agent/brain"))),
+    Path("brain"),
+)
 PACK_LABEL = {
     "youtube_story": "YouTube stories", "ai_generation": "AI generation", "editing_vfx": "Editing & VFX",
     "post_production": "Post production", "clients": "Clients", "marketing": "Marketing", "web_app_design": "Web & app",
