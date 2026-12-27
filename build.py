@@ -21,6 +21,7 @@ HERE = Path(__file__).resolve().parent
 REDACT = [(re.compile(p, re.I), r) for p, r in [
     (r"Aleena\s+Rais", "a client"), (r"Aleena\s+ma'?am", "a client"), (r"\bAleena\b", "a client"),
     (r"Stitch by Stitch", "a client"), (r"brain/[\w/.\-§ ]+\.md", ""), (r"https://app\.notion\.com\S*", ""),
+    (r",?\s*filed in `?_agent/[^`\s]+`?", ""), (r"`?_agent/[\w/.\-]+`?", ""), (r"\s*·?\s*shared by [A-Z]\w+", ""),
 ]]
 
 # Personal shelves (trips and other private plans). The public page shows only each reel's title, creator and
@@ -31,8 +32,34 @@ _MDLINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
 
 def private_shelf(skill_node):
     """True when a row's Skill node points into a personal shelf (Notion may have auto-linked part of the path)."""
-    flat = _MDLINK.sub(r"\1", skill_node or "").replace("\\", "")
-    return any(k in flat for k in PRIVATE_SHELVES)
+    flat = re.sub(r"<[^>]+>", "", _MDLINK.sub(r"\1", skill_node or "")).replace("\\", "")   # Notion also turns _x_ into <i>
+    # a discarded row no longer names its shelf, so it can't prove it was public: title, creator and link only
+    return flat.strip().lower().startswith("discarded") or any(k in flat for k in PRIVATE_SHELVES)
+
+
+_WHEN = None   # words that give away private details; kept in a private file, never in this public repo
+
+
+def when():
+    global _WHEN
+    if _WHEN is None:
+        f = BRAIN_DEFAULT / "88_skill_library" / "_private_words.txt"
+        if not f.exists():
+            sys.exit(f"missing {f.name} in the skill library: refusing to build public data without the privacy word list")
+        words = [w.strip() for w in f.read_text(encoding="utf-8").splitlines() if w.strip() and not w.startswith("#")]
+        _WHEN = re.compile(r"\b(" + "|".join(words) + r")\b", re.I)
+    return _WHEN
+
+
+def undated(label):
+    """Titles from a personal shelf stay public, but never a clause that gives away private details."""
+    label = re.sub(r"\s*\([^)]*\)", lambda m: "" if when().search(m.group(0)) else m.group(0), label or "")
+    parts = re.split(r"([,:;?]\s+)", label)
+    out = parts[0]
+    for sep, part in zip(parts[1::2], parts[2::2]):
+        if not when().search(part):
+            out += sep + part
+    return re.sub(r"\s{2,}", " ", when().sub("", out) if when().search(out) else out).strip(" ,:;")
 
 
 # id, label, Phosphor icon, one-line description. Display order.
@@ -65,7 +92,7 @@ def jl(v):
 
 
 NOTE_LEAD = re.compile(r"^\s*(?:Your|His) note\b.*?(?=Example:|$)", re.S | re.I)
-NOTE_SENT = re.compile(r"[^.!?]*\b(?:your|his) note\b[^.!?]*[.!?]\s*", re.I)
+NOTE_SENT = re.compile(r"[^.!?]*\b(?:(?:your|his) (?:note|rule was|own gate|standing instruction)|he asked)\b[^.!?]*[.!?]\s*", re.I)
 NOTE_PAREN = re.compile(r"\s*\((?:his|your) note[^)]*\)", re.I)
 
 
@@ -182,7 +209,7 @@ def build_graph(brain: Path):
                     continue
                 url = re.search(r"https://www\.instagram\.com/(?:reel|p)/[\w-]+/?", part)
                 eid = f"{sid}#{i}"
-                node(eid, m.group(2), "entry", packs[0], date=m.group(1), creator=m.group(3) or "", link=url.group(0) if url else "")
+                node(eid, undated(m.group(2)) if f["shelf"] in PRIVATE_SHELVES else m.group(2), "entry", packs[0], date=m.group(1), creator=m.group(3) or "", link=url.group(0) if url else "")
                 link(sid, eid)
         elif "id" in f:
             pk = as_list(f.get("pack")) or [p.relative_to(lib).parts[0]]
@@ -335,7 +362,7 @@ def main():
         if cat == "waiting":
             title = "Waiting to be learned"  # the title is still his private note
         items.append({
-            "title": clean(title) or "Untitled",
+            "title": clean(undated(title) if personal else title) or "Untitled",
             "category": cat,
             "kind": r.get("Kind") or ("Waiting" if cat == "waiting" else "Failed" if cat == "failed" else ""),
             "status": r.get("Status") or "Waiting",
