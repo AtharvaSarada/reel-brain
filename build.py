@@ -23,6 +23,18 @@ REDACT = [(re.compile(p, re.I), r) for p, r in [
     (r"Stitch by Stitch", "a client"), (r"brain/[\w/.\-§ ]+\.md", ""), (r"https://app\.notion\.com\S*", ""),
 ]]
 
+# Personal shelves (trips and other private plans). The public page shows only each reel's title, creator and
+# link from these: never what was planned from it, and never the shelf's own description. Added 2026-12-27.
+PRIVATE_SHELVES = {"misc_tools/travel_tips": "Travel tips from reels"}
+_MDLINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+
+
+def private_shelf(skill_node):
+    """True when a row's Skill node points into a personal shelf (Notion may have auto-linked part of the path)."""
+    flat = _MDLINK.sub(r"\1", skill_node or "").replace("\\", "")
+    return any(k in flat for k in PRIVATE_SHELVES)
+
+
 # id, label, Phosphor icon, one-line description. Display order.
 CATS = [
     ("stories", "Next video stories", "book-open-text", "Short reel stories to research in full and direct as long-form KaalAurKatha videos"),
@@ -155,7 +167,10 @@ def build_graph(brain: Path):
         if "shelf" in f:
             sid = "shelf:" + f["shelf"]
             packs = as_list(f.get("listed_in_packs")) or [f["shelf"].split("/")[0]]
-            node(sid, f.get("title", f["shelf"]), "shelf", packs[0], trigger=clean(f.get("open_when", "")))
+            if f["shelf"] in PRIVATE_SHELVES:
+                node(sid, PRIVATE_SHELVES[f["shelf"]], "shelf", packs[0], trigger="")
+            else:
+                node(sid, f.get("title", f["shelf"]), "shelf", packs[0], trigger=clean(f.get("open_when", "")))
             for pk in packs:
                 packs_with.add(pk)
                 node("pack:" + pk, PACK_LABEL.get(pk, pk), "pack", pk)
@@ -315,6 +330,7 @@ def main():
             v = parse_qs(q).get("v")
             link += ("?v=" + v[0]) if v else ""
         story = cat in ("stories", "recreate")
+        personal = private_shelf(r.get("Skill node"))
         title = r.get("Reel") or ""
         if cat == "waiting":
             title = "Waiting to be learned"  # the title is still his private note
@@ -325,8 +341,8 @@ def main():
             "status": r.get("Status") or "Waiting",
             "apps": jl(r.get("App")),
             "creator": r.get("Creator") or "",
-            "teaches": "" if (story or cat == "waiting") else clean(r.get("What it teaches")),
-            "use": "" if (story or cat == "waiting") else clean(r.get("Proposed use")),
+            "teaches": "" if (story or personal or cat == "waiting") else clean(r.get("What it teaches")),
+            "use": "" if (story or personal or cat == "waiting") else clean(r.get("Proposed use")),
             "link": link,
             "post": "/p/" in link,
             "decision": r.get("Your decision") or "",
